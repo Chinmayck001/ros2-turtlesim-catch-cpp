@@ -36,3 +36,7 @@ ros2 launch my_robot_launch turtlesim_catch_cpp.xml
 ## Requirements
 ROS 2 Jazzy (Ubuntu 24.04) with the `turtlesim` package installed.
 Tested on Jazzy.
+
+# ROS 2 Turtlesim Catch-Them-All (C++)
+
+![demo](docs/demo.gif)

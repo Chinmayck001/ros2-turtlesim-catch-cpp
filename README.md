@@ -12,6 +12,15 @@ spawned turtle and catches it. Written in C++.
 - `turtlesim_catch_cpp`: the spawner and controller nodes
 - `my_robot_launch`: launch file and parameter file
 
+## Parameters
+| Node | Parameter | Default | Meaning |
+|---|---|---|---|
+| spawner | `spawn_frequency` | 0.5 | turtles spawned per second |
+| spawner | `turtle_prefix_name` | `turtle` | prefix of spawned turtle names |
+| controller | `catch_closest_turtle_first` | true | chase the closest turtle, otherwise the first in the list |
+
+Set them in `my_robot_launch/config/turtlesim_parameter.yaml`.
+
 ## Build
 ```bash
 cd <your_workspace>

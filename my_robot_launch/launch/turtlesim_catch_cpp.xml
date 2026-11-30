@@ -1,0 +1,9 @@
+<launch>
+    <node pkg="turtlesim" exec="turtlesim_node"/>
+    <node pkg="turtlesim_catch_cpp" exec="controller">
+    <param from="$(find-pkg-share my_robot_launch)/config/turtlesim_parameter.yaml" />
+    </node>
+    <node pkg="turtlesim_catch_cpp" exec="spawner">
+    <param from ="$(find-pkg-share my_robot_launch)/config/turtlesim_parameter.yaml" />
+    </node>
+</launch>

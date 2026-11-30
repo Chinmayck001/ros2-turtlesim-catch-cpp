@@ -9,16 +9,19 @@
 using namespace std::placeholders;
 using namespace std::chrono_literals;
 
-
+// Drives turtle1 to the closest spawned turtle, then asks the spawner
+// (Catch_turtle service) to kill it. Stops when turtlesim or the spawner is gone.
 class controllerNode: public rclcpp::Node {
     public:
         controllerNode():Node("controller"){
             RCLCPP_INFO(this->get_logger(), "Controller Node has been started...");
+            // true: chase the closest turtle; false: chase the first one in the list
             this->declare_parameter("catch_closest_turtle_first",true);
             closestTurtle_catch_first_=this->get_parameter("catch_closest_turtle_first").as_bool();
             pos_subscriber_=this->create_subscription<turtlesim::msg::Pose>(
                 "/turtle1/pose",10,std::bind(&controllerNode::callback_position,this,_1));
             cmd_vel_publisher_=this->create_publisher<geometry_msgs::msg::Twist>("/turtle1/cmd_vel",10);
+            // 10 ms control loop (100 Hz)
             control_loop_timer_=this->create_wall_timer(0.01s,std::bind(&controllerNode::controlLoop,this));
             alive_turtle_subscriber_=this->create_subscription<my_robot_interfaces::msg::AliveTurtles>("/alive_turtles",10,std::bind(&controllerNode::callback_alive_turtle,this,_1));
             catch_turtle_client_=this->create_client<my_robot_interfaces::srv::CatchTurtle>("Catch_turtle");
@@ -26,11 +29,11 @@ class controllerNode: public rclcpp::Node {
 
     private:
         turtlesim::msg::Pose pose_;
-        bool turtlesim_up_=false;
+        bool turtlesim_up_=false;         // true once a pose message has arrived
         bool closestTurtle_catch_first_;
-        bool has_target_=false;
+        bool has_target_=false;          // true once a turtle to chase has been chosen
         std::string last_time_printed_target_;
-        rclcpp::Time last_time_pose;
+        rclcpp::Time last_time_pose;     // when the last pose arrived, used to detect a closed turtlesim
         my_robot_interfaces::msg::Turtle turtle_to_catch_;
         rclcpp::Subscription<turtlesim::msg::Pose>::SharedPtr pos_subscriber_;
         rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_publisher_;
@@ -39,10 +42,8 @@ class controllerNode: public rclcpp::Node {
         rclcpp::Client<my_robot_interfaces::srv::CatchTurtle>::SharedPtr  catch_turtle_client_;
 
 
+        
         void call_catch_turtle_service(std::string turtle_name){
-            // while(!catch_turtle_client_->wait_for_service(1.0s)){
-            //     RCLCPP_WARN(get_logger(),"Waiting for the catch turtle service...");
-            // }
             
             auto request=std::make_shared<my_robot_interfaces::srv::CatchTurtle::Request>();
             request->name=turtle_name;
@@ -72,6 +73,8 @@ class controllerNode: public rclcpp::Node {
             return distance;
         }
 
+        // Called when the spawner publishes the list. Picks the target:
+        // the closest turtle, or the first one if the parameter is false.
         void callback_alive_turtle( const my_robot_interfaces::msg::AliveTurtles::SharedPtr msg){
             if (!msg->turtles.empty()){
                 if (closestTurtle_catch_first_){
@@ -93,11 +96,17 @@ class controllerNode: public rclcpp::Node {
                 }
             }
         }
+
+        // Turtlesim publishes the pose about 60 times a second, so no message for
+        // 2 seconds means turtlesim has been closed.
         bool posIsStale(double timeout_sec=2.0){
             if(!turtlesim_up_)return true;
             return (this->get_clock()->now()-last_time_pose).seconds()>timeout_sec;
         }
+
+
         void controlLoop(){
+            // 1. Wait until turtlesim is running
             if (!turtlesim_up_|| posIsStale()){
                 turtlesim_up_=false;
                 has_target_=false;
@@ -105,7 +114,9 @@ class controllerNode: public rclcpp::Node {
                     "Waiting for turtlesim node...");
                 return;
             }
-            auto infos=this->get_publishers_info_by_topic("alive_turtles");
+             // 2. Stop the turtle if the spawner node is gone
+            //    (matched by node name, so it must equal Node("spawner"))
+            auto infos=this->get_publishers_info_by_topic("/alive_turtles");
             bool spawner_found=false;
             for (const auto &info:infos){
                 if (info.node_name()=="spawner"){
@@ -113,13 +124,14 @@ class controllerNode: public rclcpp::Node {
                     break;
                 }
             }
-
+            
             if(!spawner_found){
                 has_target_=false;
                 cmd_vel_publisher_->publish(geometry_msgs::msg::Twist());
                 RCLCPP_WARN_THROTTLE(get_logger(),*this->get_clock(),2000,"Waiting for spawner node...");
                 return;
             }
+            // 3. Wait until a target exists
             if (!has_target_){
                 RCLCPP_WARN_THROTTLE(this->get_logger(),*this->get_clock(),2000,
                     "Waiting for a turtle to chase...");
@@ -137,14 +149,15 @@ class controllerNode: public rclcpp::Node {
             auto cmd=geometry_msgs::msg::Twist();
 
             if (distance>0.5){
-                //position
+                // Proportional control: speed and turn rate grow with the error
                 cmd.linear.x=2*distance;
 
                 //orientation
                 double steering_angle=std::atan2(dist_y,dist_x);
                 double angle_diff=steering_angle-pose_.theta;
+                // Wrap the angle into [-pi, pi] so the turtle turns the short way round
                 if (angle_diff>M_PI){
-                    angle_diff-=2*M_PI;
+                    angle_diff-=2*M_PI;                           
                 }else if (angle_diff<-M_PI){
                     angle_diff+=2*M_PI;
                 }
@@ -152,9 +165,11 @@ class controllerNode: public rclcpp::Node {
             }else{
                 cmd.linear.x=0.0;
                 cmd.angular.z=0.0;
+                // Close enough (0.5): stop, ask the spawner to catch it, then drop the
+                // target so the next list message chooses a new one
                 if (catch_turtle_client_->service_is_ready()){
-                    call_catch_turtle_service(turtle_to_catch_.name);
-                    has_target_=false;
+                    call_catch_turtle_service(turtle_to_catch_.name);                   
+                    has_target_=false;                                                  
                 }else{
                     RCLCPP_WARN_THROTTLE(get_logger(),*this->get_clock(),2000,"Waiting for the catch turtle service...");
                 }

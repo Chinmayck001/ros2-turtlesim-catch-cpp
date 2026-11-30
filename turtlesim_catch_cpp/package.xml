@@ -3,9 +3,9 @@
 <package format="3">
   <name>turtlesim_catch_cpp</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
-  <maintainer email="chinmay@todo.todo">chinmay</maintainer>
-  <license>TODO: License declaration</license>
+  <description>C++ spawner and controller nodes for the turtlesim catch project</description>
+  <maintainer email="160696402+Chinmayck001@users.noreply.github.com">chinmay</maintainer>
+  <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

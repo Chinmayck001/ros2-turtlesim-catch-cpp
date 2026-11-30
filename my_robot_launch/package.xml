@@ -4,7 +4,7 @@
   <name>my_robot_launch</name>
   <version>0.0.0</version>
   <description>Launch and parameter files for the turtlesim catch project</description>
-  <maintainer email="your-real-email@example.com">chinmay</maintainer>
+  <maintainer email="160696402+Chinmayck001@users.noreply.github.com">chinmay</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

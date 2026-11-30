@@ -10,13 +10,16 @@
 using namespace std::chrono_literals;
 using namespace std::placeholders;
 
-
+// Spawns a turtle on a timer, keeps the list of alive turtles and publishes it
+// on /alive_turtles. Serves Catch_turtle: kills the caught turtle and updates the list.
 class spawnerNode : public rclcpp::Node{
     public:
         spawnerNode():Node("spawner"){
             RCLCPP_INFO(this->get_logger(), "Spawner node has started...");
+            // Prefix for turtle names (turtle -> turtle2, turtle3, ...)
             this->declare_parameter("turtle_prefix_name","turtle");
             turtle_prefix_name_=this->get_parameter("turtle_prefix_name").as_string();
+            // Turtles spawned per second (0.5 = one every 2 seconds)
             this->declare_parameter("spawn_frequency",0.5);
             spawnFrequency=this->get_parameter("spawn_frequency").as_double();
             turtle_spawn_client_=this->create_client<turtlesim::srv::Spawn>("/spawn");
@@ -26,26 +29,28 @@ class spawnerNode : public rclcpp::Node{
             catch_turtle_server_=this->create_service<my_robot_interfaces::srv::CatchTurtle>("Catch_turtle",std::bind(&spawnerNode::callback_catch_turtle_service,this,_1,_2));
         }
     private:
-        int turtle_counter_= 1;
+        int turtle_counter_= 1;                                   // starts at 1 because turtle1 already exists
         std::string  turtle_prefix_name_="turtle";
         double spawnFrequency;
-        std::vector<my_robot_interfaces::msg::Turtle> alive_turtles_;
+        std::vector<my_robot_interfaces::msg::Turtle> alive_turtles_;           // turtles spawned and not yet caught
         rclcpp::Client<turtlesim::srv::Spawn>::SharedPtr turtle_spawn_client_;
         rclcpp::TimerBase::SharedPtr spawn_timer_;
         rclcpp::Publisher<my_robot_interfaces::msg::AliveTurtles>::SharedPtr alive_turtle_publisher_;
         rclcpp::Client<turtlesim::srv::Kill>::SharedPtr turtle_kill_client_;
         rclcpp::Service<my_robot_interfaces::srv::CatchTurtle>::SharedPtr catch_turtle_server_;
         
-
+        // Random number in [min, max)
         double randomDouble(double min,double max){
             return min + double(std::rand()/(RAND_MAX+1.0)) * (max-min);
         }
         void spawnNewTurtle(){
+            // Skip this round if turtlesim's Spawn service is not available
             if(!turtle_spawn_client_->wait_for_service(1s)){
                 RCLCPP_WARN(this->get_logger(),"Waiting for the Spawn service...");
                 return;
             }
-
+            // Spawn only while the controller is subscribed to /alive_turtles.
+            // Matched by node name, so it must equal Node("controller").
             auto infos=this->get_subscriptions_info_by_topic("/alive_turtles");
             bool controller_found=false;
             for (const auto &info:infos){
@@ -59,11 +64,11 @@ class spawnerNode : public rclcpp::Node{
                              "Waiting for the controller node...");
                 return;   
             }
-           
+            // Increment only after both checks pass, so names are not skipped
             turtle_counter_+=1;
             std::string turtle_name=turtle_prefix_name_+std::to_string(turtle_counter_);
             double x=randomDouble(0.0,7.0);
-            double y=randomDouble(0.0,7.0);
+            double y=randomDouble(0.0,7.0);                            
             double theta=randomDouble(0.0,2*M_PI);
             call_spawn_service(x,y,theta,turtle_name);
             
@@ -82,7 +87,8 @@ class spawnerNode : public rclcpp::Node{
             });
 
         }
-
+        // The Spawn response only contains the name, so x, y and theta are passed in
+        // through the lambda from the request
         void callback_call_spawn_service(rclcpp::Client<turtlesim::srv::Spawn>::SharedFuture future,double x,double y,double theta){
             auto response=future.get();
             if (response->name!=""){
@@ -103,7 +109,8 @@ class spawnerNode : public rclcpp::Node{
             msg.turtles=alive_turtles_;
             alive_turtle_publisher_->publish(msg);
         }
-
+        // The Kill response is empty, so the name is passed in through the lambda
+        // just to print it
         void call_kill_service(std::string turtle_name){
             if(!turtle_kill_client_->wait_for_service(1.0s)){
                 RCLCPP_INFO(this->get_logger(),"Waiting for kill service...");
@@ -121,7 +128,8 @@ class spawnerNode : public rclcpp::Node{
             future.get();
             RCLCPP_INFO(this->get_logger(),"%s got killed..",turtle_name.c_str());
         }
-
+        // Runs when the controller requests a catch. If the turtle is in the list,
+        // remove it, kill it in turtlesim and republish the list; otherwise success=false.
         void callback_catch_turtle_service(const my_robot_interfaces::srv::CatchTurtle::Request::SharedPtr request,
                                             const my_robot_interfaces::srv::CatchTurtle::Response::SharedPtr response){
                                                 response->success=false;
@@ -148,35 +156,3 @@ int main(int args,char **argc){
     rclcpp::shutdown();
 }
 
-
-
-
-
-
-
-
-
-
-
-
-/*
-// Pause spawning while the Controller node is not subscribed to /alive_turtles.
-// get_subscription_count() only gives a number, so we look up subscribers by
-// node name to be sure it is the Controller and not another listener.
-
-
-auto infos = this->get_subscriptions_info_by_topic("/alive_turtles");
-bool controller_found = false;
-for (const auto &info : infos) {
-    if (info.node_name() == "Controller") {   // the name you gave in Node("Controller")
-        controller_found = true;
-        break;
-    }
-}
-if (!controller_found) {
-    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
-                         "Waiting for the controller node...");
-    return;
-}
-    
-*/
